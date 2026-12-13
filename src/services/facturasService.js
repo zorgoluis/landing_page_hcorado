@@ -1,4 +1,5 @@
-import { collection, addDoc, serverTimestamp, query, where, getDocs, limit, orderBy } from 'firebase/firestore';
+import { collection, addDoc, doc, setDoc, serverTimestamp, query, where, getDocs, limit, orderBy } from 'firebase/firestore';
+import { subirComprobante } from './storageService';
 import { db } from './firebaseClient';
 
 const COLLECTION_PACIENTES = 'pacientes';
@@ -42,7 +43,8 @@ const obtenerOPacientePorRfc = async ({ rfc, nombreCompleto, codigoPostal, regim
  * Guarda los datos del paciente y crea la factura enlazada.
  * Retorna los IDs creados { pacienteId, facturaId }.
  */
-export const solicitarFactura = async (payload) => {
+export const solicitarFactura = async (payload, comprobante) => {
+  if (!comprobante) throw new Error('Falta el comprobante de pago');
   const {
     rfc,
     nombreCompleto,
@@ -60,8 +62,11 @@ export const solicitarFactura = async (payload) => {
   const rfcNormalizado = normalizarRfc(rfc);
   const pacienteId = await obtenerOPacientePorRfc({ rfc: rfcNormalizado, nombreCompleto, codigoPostal, regimenFiscal, usoCFDI });
 
-  // Luego creamos la factura ligada al paciente
+  // Reservar el ID sin publicar una solicitud incompleta si falla la carga.
+  const facturaRef = doc(collection(db, COLLECTION_FACTURAS));
+  const comprobanteRuta = await subirComprobante(facturaRef.id, comprobante);
   const factura = {
+    comprobanteRuta,
     pacienteId,
     rfc: rfcNormalizado,
     telefono: numeroTelefonico,
@@ -73,7 +78,7 @@ export const solicitarFactura = async (payload) => {
     sede
   };
 
-  const facturaRef = await addDoc(collection(db, COLLECTION_FACTURAS), factura);
+  await setDoc(facturaRef, factura);
 
   return { pacienteId, facturaId: facturaRef.id };
 };

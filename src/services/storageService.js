@@ -1,5 +1,27 @@
 import { storage, auth } from './firebaseClient';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytes, getDownloadURL, getBlob } from 'firebase/storage';
+import { MAX_COMPROBANTE } from '../helper/comprobante';
+
+const rutaComprobante = id => `comprobantes/${id}/pago.jpg`;
+
+export async function subirComprobante(id, foto) {
+  if (!foto?.size || foto.type !== 'image/jpeg' || foto.size > MAX_COMPROBANTE) {
+    throw new Error('Comprobante inválido');
+  }
+  const ruta = rutaComprobante(id);
+  await uploadBytes(ref(storage, ruta), foto, {
+    contentType: 'image/jpeg',
+    cacheControl: 'private, no-store'
+  });
+  return ruta;
+}
+
+export async function consultarComprobante({ id, comprobanteRuta }) {
+  if (!auth.currentUser || comprobanteRuta !== rutaComprobante(id)) {
+    throw new Error('Acceso inválido');
+  }
+  return getBlob(ref(storage, comprobanteRuta), MAX_COMPROBANTE);
+}
 
 /**
  * Sube un archivo a Firebase Storage y retorna el URL de descarga
