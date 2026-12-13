@@ -1,14 +1,61 @@
-import { useState, useEffect, useContext } from 'react';
+import { useState, useEffect, useContext, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import PropTypes from 'prop-types';
 import { AuthContext } from '../context/AuthContext';
 import { logoutUser } from '../services/authService';
 import DashboardMenu from '../components/DashboardMenu';
 import { getFacturasPorMes } from '../services/facturasService';
 import { enviarFacturaPorEmail } from '../services/emailService';
-import { subirArchivoFactura } from '../services/storageService';
+import { subirArchivoFactura, consultarComprobante } from '../services/storageService';
 import './registros.css';
 
+const VisorComprobante = ({ factura, cerrar }) => {
+  const dialog = useRef(null);
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    dialog.current.showModal();
+    let activo = true;
+    let localUrl;
+    consultarComprobante(factura).then(blob => {
+      if (!activo) return;
+      localUrl = URL.createObjectURL(blob);
+      setUrl(localUrl);
+    }).catch(err => {
+      if (activo) setError(err.code === 'storage/object-not-found' ? 'ausente' : 'carga');
+    });
+    return () => {
+      activo = false;
+      if (localUrl) URL.revokeObjectURL(localUrl);
+    };
+  }, [factura]);
+
+  return (
+    <dialog ref={dialog} className="visor-comprobante" onClose={cerrar} aria-label="Comprobante de pago">
+      <div className="d-flex align-items-center justify-content-between gap-3 mb-3">
+        <strong>Comprobante de pago · {factura.rfc}</strong>
+        <button type="button" className="btn-close" aria-label="Cerrar" onClick={cerrar} />
+      </div>
+      {error === 'ausente' ? <p role="status">Comprobante expirado o eliminado. Los archivos se conservan durante 90 días.</p>
+        : error ? <p role="alert">No se pudo abrir el comprobante. Cierra y vuelve a intentarlo.</p>
+        : url ? <img src={url} alt="Comprobante de pago" onError={() => setError('carga')} />
+          : <p role="status">Cargando comprobante…</p>}
+    </dialog>
+  );
+};
+
+VisorComprobante.propTypes = {
+  factura: PropTypes.shape({
+    id: PropTypes.string.isRequired,
+    comprobanteRuta: PropTypes.string.isRequired,
+    rfc: PropTypes.string
+  }).isRequired,
+  cerrar: PropTypes.func.isRequired
+};
+
 const Registros = () => {
+  const [comprobante, setComprobante] = useState(null);
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
 
@@ -552,6 +599,15 @@ const Registros = () => {
                         {factura.sede || '-'}
                       </span>
                     </div>
+                    <div className="info-row">
+                      <span className="label"><i className="bi bi-receipt" /> Comprobante</span>
+                      {factura.comprobanteRuta ? (
+                        <button type="button" className="btn btn-sm btn-outline-secondary"
+                          onClick={() => setComprobante(factura)}>
+                          Ver imagen
+                        </button>
+                      ) : <span className="value">Sin adjunto</span>}
+                    </div>
                   </div>
 
 
@@ -571,6 +627,7 @@ const Registros = () => {
           )}
         </div>
 
+        {comprobante && <VisorComprobante factura={comprobante} cerrar={() => setComprobante(null)} />}
         {/* Modal de Archivos */}
         {showModalArchivos && (
           <div className="modal-overlay" onClick={handleCloseModalArchivos}>

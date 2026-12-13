@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { prepararComprobante } from '../helper/comprobante';
 import { useNavigate } from 'react-router-dom';
 import logo from '../assets/icons/Imagotipo_negativo.svg';
 import { solicitarFactura, getPacientePorRfc } from '../services/facturasService';
@@ -41,6 +42,31 @@ const Facturacion = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadingPaciente, setLoadingPaciente] = useState(false);
+  const [foto, setFoto] = useState(null);
+  const [procesando, setProcesando] = useState(false);
+  const [errorFoto, setErrorFoto] = useState('');
+
+  useEffect(() => () => {
+    if (foto) URL.revokeObjectURL(foto.url);
+  }, [foto]);
+
+  const seleccionarFoto = async (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    setFoto(null);
+    setSubmitted(false);
+    setErrorFoto('');
+    setProcesando(true);
+    try {
+      const blob = await prepararComprobante(file);
+      setFoto({ blob, url: URL.createObjectURL(blob) });
+    } catch (err) {
+      setErrorFoto(err.message);
+    } finally {
+      setProcesando(false);
+    }
+  };
 
   const regimenSeleccionado = REGIMENES_FISCALES.find(
     r => r.label === formData.regimenFiscal
@@ -174,7 +200,11 @@ const Facturacion = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!validateForm()) {
+    if (loading || procesando || !validateForm()) {
+      return;
+    }
+    if (!foto) {
+      setErrorFoto('Adjunta el comprobante de pago para continuar.');
       return;
     }
 
@@ -183,7 +213,8 @@ const Facturacion = () => {
     setLoading(true);
 
     try {
-      await solicitarFactura(formData);
+      await solicitarFactura(formData, foto.blob);
+      setFoto(null);
       setSubmitted(true);
       setFormData({
         rfc: '',
@@ -225,8 +256,6 @@ const Facturacion = () => {
           <p className="facturacion-subtitle">Completa el formulario para solicitar tu factura</p>
           {loadingPaciente && <p className="facturacion-subtitle">Buscando datos del paciente...</p>}
 
-          {error && <div className="error-message">{error}</div>}
-          {submitted && <div className="success-message">¡Solicitud enviada correctamente!</div>}
 
           <form onSubmit={handleSubmit} className="facturacion-form">
             {/* RFC - Campo completo */}
@@ -433,7 +462,26 @@ const Facturacion = () => {
               </div>
             </div>
 
-            <button type="submit" className="submit-btn" disabled={loading}>
+            <fieldset className="comprobante" disabled={loading || procesando}>
+              <legend>Comprobante de pago *</legend>
+              <p>Adjunta una foto legible del comprobante. Máximo 20 MB.</p>
+              <div className="d-flex flex-wrap gap-2">
+                <label className="btn btn-outline-secondary position-relative">
+                  <i className="bi bi-camera me-2" />Tomar foto
+                  <input type="file" accept="image/*" capture="environment" onChange={seleccionarFoto} />
+                </label>
+                <label className="btn btn-outline-secondary position-relative">
+                  <i className="bi bi-image me-2" />Elegir imagen
+                  <input type="file" accept="image/*" onChange={seleccionarFoto} />
+                </label>
+              </div>
+              {procesando && <p role="status">Preparando imagen…</p>}
+              {foto && <img src={foto.url} alt="Vista previa del comprobante de pago" />}
+              {errorFoto && <div className="error-message" role="alert">{errorFoto}</div>}
+            </fieldset>
+            {error && <div className="error-message" role="alert">{error}</div>}
+            {submitted && <div className="success-message" role="status">¡Solicitud enviada correctamente!</div>}
+            <button type="submit" className="submit-btn" disabled={loading || procesando}>
               {loading ? 'Enviando...' : 'Solicitar Factura'}
             </button>
           </form>
